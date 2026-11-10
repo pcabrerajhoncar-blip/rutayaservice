@@ -1,0 +1,103 @@
+### Pruebas de la API de RutaYa v2 (IntelliJ: triangulo verde junto a cada peticion)
+### Orden: 3 (registro) -> el token se guarda solo -> el resto de peticiones con cuenta.
+
+@host = http://localhost:8080
+
+### 1. API viva
+GET {{host}}/
+
+### 2. Todas las rutas con trazado
+GET {{host}}/api/rutas/trazados
+
+### 2b. Solo rutas con paraderos a <= 1 km del origen Y del destino
+GET {{host}}/api/rutas/cercanas?origen_lat=-6.7714&origen_lng=-79.8409&destino_lat=-6.7650&destino_lng=-79.8350&radio=1000
+
+### 3. Registro (201). Si ya existe el correo -> 409; usa el login.
+POST {{host}}/api/auth/registro
+Content-Type: application/json
+
+{ "correo": "prueba@correo.com", "nombre": "Prueba", "clave": "secreto123" }
+
+> {% client.global.set("token", response.body.data.token); %}
+
+### 3b. Login
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{ "correo": "prueba@correo.com", "clave": "secreto123" }
+
+> {% client.global.set("token", response.body.data.token); %}
+
+### 4. Mi perfil
+GET {{host}}/api/me
+Authorization: Bearer {{token}}
+
+### 5. Guardar viaje
+POST {{host}}/api/viajes
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "ruta_id": 8, "ruta_nombre": "DEMO - Línea 1", "tipo_transporte": "Combi",
+  "origen": "Mi ubicación", "destino": "Destino", "paradero_subida": "P1", "paradero_bajada": "P10",
+  "costo": 1.50, "minutos": 17, "inicio": "09/11/2026 12:30", "fin": "09/11/2026 12:47", "estado": "Finalizado"
+}
+
+### 6. Historial / resumen
+GET {{host}}/api/viajes?offset=0&limit=5
+Authorization: Bearer {{token}}
+
+###
+GET {{host}}/api/viajes/resumen
+Authorization: Bearer {{token}}
+
+### 7. Favorito
+POST {{host}}/api/favoritos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "ruta_id": 8, "nombre": "Casa a Trabajo", "origen_texto": "Casa", "destino_texto": "Trabajo",
+  "origen_lat": -6.7714, "origen_lng": -79.8409, "destino_lat": -6.7650, "destino_lng": -79.8350
+}
+
+###
+GET {{host}}/api/favoritos
+Authorization: Bearer {{token}}
+
+### 8. Lugares (tipo: casa | trabajo | otro)
+POST {{host}}/api/lugares
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "tipo": "casa", "nombre": "Casa", "direccion": "Chiclayo", "latitud": -6.7714, "longitud": -79.8409 }
+
+### 9. Contacto de confianza
+POST {{host}}/api/contactos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "nombre": "Mamá", "telefono": "51987654321" }
+
+### 10. Compartir viaje -> devuelve token y enlace
+POST {{host}}/api/compartir
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "ruta_nombre": "DEMO - Línea 1", "destino": "Plaza", "latitud": -6.7714, "longitud": -79.8409 }
+
+> {% client.global.set("share", response.body.data.token); %}
+
+### 10b. Actualizar ubicación (sos true = alerta)
+PUT {{host}}/api/compartir/{{share}}/ubicacion
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "lat": -6.7700, "lng": -79.8400, "sos": false }
+
+### 10c. Lo que ve el contacto (sin sesión)
+GET {{host}}/api/seguimiento/{{share}}
+
+### 10d. Terminar
+DELETE {{host}}/api/compartir/{{share}}
+Authorization: Bearer {{token}}

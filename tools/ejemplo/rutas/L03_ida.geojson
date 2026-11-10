@@ -1,0 +1,1 @@
+{"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"precio": 1.5, "frecuencia": 8}, "geometry": {"type": "LineString", "coordinates": [[-79.845, -6.77015], [-79.84, -6.77015], [-79.835, -6.77015], [-79.835, -6.775], [-79.835, -6.78]]}}]}

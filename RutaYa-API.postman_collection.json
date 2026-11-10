@@ -1,0 +1,319 @@
+{
+  "info": {
+    "name": "RutaYa API",
+    "description": "Peticiones de prueba de la API de RutaYa. Cambia la variable baseUrl para probar en Render (https://TU-SERVICIO.onrender.com).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "dispositivo",
+      "value": "dispositivo-demo-0001"
+    },
+    {
+      "key": "viajeId",
+      "value": ""
+    },
+    {
+      "key": "favoritoId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "1. API viva",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": []
+        }
+      }
+    },
+    {
+      "name": "2. Rutas con trazado",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/rutas/trazados",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "rutas",
+            "trazados"
+          ]
+        }
+      }
+    },
+    {
+      "name": "3. Guardar viaje (201)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/viajes",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "viajes"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"dispositivo\": \"{{dispositivo}}\",\n  \"ruta_id\": 8,\n  \"ruta_nombre\": \"DEMO - Línea 1 Circuito Chiclayo\",\n  \"tipo_transporte\": \"Combi\",\n  \"origen\": \"Mi ubicación actual\",\n  \"destino\": \"Destino de prueba\",\n  \"paradero_subida\": \"DEMO Circuito - Paradero 1\",\n  \"paradero_bajada\": \"DEMO Circuito - Paradero 10\",\n  \"costo\": 2.0,\n  \"minutos\": 17,\n  \"inicio\": \"09/11/2026 12:30\",\n  \"fin\": \"09/11/2026 12:47\",\n  \"estado\": \"Finalizado\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201 Created', () => pm.response.to.have.status(201));",
+              "const d = pm.response.json().data;",
+              "if (d && d.id) { pm.collectionVariables.set('viajeId', d.id); }"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Historial (offset=0, limit=5)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/viajes?dispositivo={{dispositivo}}&offset=0&limit=5",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "viajes"
+          ],
+          "query": [
+            {
+              "key": "dispositivo",
+              "value": "{{dispositivo}}"
+            },
+            {
+              "key": "offset",
+              "value": "0"
+            },
+            {
+              "key": "limit",
+              "value": "5"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "5. Un viaje por id",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/viajes/{{viajeId}}?dispositivo={{dispositivo}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "viajes",
+            "{{viajeId}}"
+          ],
+          "query": [
+            {
+              "key": "dispositivo",
+              "value": "{{dispositivo}}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "6. Error esperado (400): faltan datos",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/viajes",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "viajes"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"dispositivo\": \"{{dispositivo}}\",\n  \"estado\": \"Finalizado\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('400 Bad Request', () => pm.response.to.have.status(400));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "7. Error esperado (400): falta dispositivo",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/viajes",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "viajes"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('400 Bad Request', () => pm.response.to.have.status(400));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "8. Guardar favorito (201)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/favoritos",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "favoritos"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"dispositivo\": \"{{dispositivo}}\",\n  \"ruta_id\": 8,\n  \"nombre\": \"De casa al trabajo\",\n  \"origen_texto\": \"Origen de prueba\",\n  \"destino_texto\": \"Destino de prueba\",\n  \"origen_lat\": -6.744477,\n  \"origen_lng\": -79.841786,\n  \"destino_lat\": -6.753506,\n  \"destino_lng\": -79.850855\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201 Created', () => pm.response.to.have.status(201));",
+              "const d = pm.response.json().data;",
+              "if (d && d.id) { pm.collectionVariables.set('favoritoId', d.id); }"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "9. Listar favoritos",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/favoritos?dispositivo={{dispositivo}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "favoritos"
+          ],
+          "query": [
+            {
+              "key": "dispositivo",
+              "value": "{{dispositivo}}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "10. Eliminar favorito",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/favoritos/{{favoritoId}}?dispositivo={{dispositivo}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "favoritos",
+            "{{favoritoId}}"
+          ],
+          "query": [
+            {
+              "key": "dispositivo",
+              "value": "{{dispositivo}}"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
