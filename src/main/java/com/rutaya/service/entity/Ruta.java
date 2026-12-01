@@ -7,7 +7,7 @@ import jakarta.persistence.Table;
 
 import java.math.BigDecimal;
 
-/** Tabla rutas: una ruta de transporte (por ahora, combis circulares). */
+/** Tabla rutas: una ruta de transporte en un sentido (ej.: "Línea Morada B – Ida"). */
 @Entity
 @Table(name = "rutas")
 public class Ruta {
@@ -34,8 +34,30 @@ public class Ruta {
     @Column(name = "frecuencia_min")
     private Integer frecuenciaMin;
 
+    /** Pasaje entero. */
     @Column(name = "precio", precision = 6, scale = 2)
     private BigDecimal precio;
+
+    /** Medio pasaje (universitario / escolar). */
+    @Column(name = "precio_medio", precision = 6, scale = 2)
+    private BigDecimal precioMedio;
+
+    /**
+     * Primera y última salida del día (columnas TIME). Se leen como texto "HH:mm:ss" a propósito: así la zona
+     * horaria del servidor (UTC en Render) no las desplaza.
+     */
+    @Column(name = "hora_inicio")
+    private String horaInicio;
+
+    @Column(name = "hora_fin")
+    private String horaFin;
+
+    /** Color de la línea en el mapa (#RRGGBB). */
+    @Column(name = "color", length = 7)
+    private String color;
+
+    @Column(name = "empresa_id")
+    private Integer empresaId;
 
     protected Ruta() {
     }
@@ -48,4 +70,9 @@ public class Ruta {
     public Integer getMinutosVuelta() { return minutosVuelta; }
     public Integer getFrecuenciaMin() { return frecuenciaMin; }
     public BigDecimal getPrecio() { return precio; }
+    public BigDecimal getPrecioMedio() { return precioMedio; }
+    public String getHoraInicio() { return horaInicio; }
+    public String getHoraFin() { return horaFin; }
+    public String getColor() { return color; }
+    public Integer getEmpresaId() { return empresaId; }
 }

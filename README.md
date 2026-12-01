@@ -7,7 +7,7 @@ Entrega a la app las rutas circulares con su trazado y paraderos, y guarda el hi
 App Android (Kotlin)  ──HTTP/JSON──▶  Esta API  ──SQL──▶  Base de datos (MySQL local / PostgreSQL en Render)
 ```
 
-## Endpoints (v2: cuentas opcionales)
+## Endpoints (v3)
 
 Respuestas: `{"success": true, "data": ...}` o `{"success": false, "error": "mensaje"}`.
 La cuenta es **opcional** (correo + contraseña). Sin cuenta la app planifica y viaja; con cuenta guarda favoritos, lugares, contactos de confianza e historial en la nube.
@@ -16,6 +16,8 @@ Las rutas marcadas 🔒 exigen la cabecera `Authorization: Bearer <token>` (el t
 | Método | Ruta | Para qué |
 |---|---|---|
 | GET | `/` | Comprobar que la API está viva |
+| GET | `/api/datos/version` | Versión de los datos de transporte (`config.datos_version`) |
+| GET | `/api/datos` | **Todo el catálogo** para guardarlo en el teléfono: rutas (color, horario, pasajes), paraderos, trazados, empresas y lugares populares. La app lo descarga solo cuando cambia la versión y busca rutas sin internet |
 | GET | `/api/rutas/trazados` | Todas las rutas con paraderos y trazado |
 | GET | `/api/rutas/cercanas?origen_lat&origen_lng&destino_lat&destino_lng&radio=1000` | Solo rutas con paraderos a ≤ radio (m) del origen **y** del destino |
 | POST | `/api/auth/registro` · `/api/auth/login` | Devuelven `{token, usuario}` |
@@ -38,19 +40,25 @@ En la base todas las fechas (`creado`, `inicio`, `fin`, `actualizado`) son fecha
 ## Seguridad
 Contraseñas con PBKDF2-SHA256 (210 000 iteraciones), JWT HS256 de 30 días, límite de 5 intentos fallidos/15 min. Define `JWT_SECRET` (cadena larga aleatoria) en producción.
 
-## Convertir tus rutas dibujadas (geojson.io → SQL)
+## Convertir tus rutas dibujadas (Google My Maps .kml o geojson.io → SQL)
 Guía completa: `tools/LEEME_RUTAS.md`. Resumen:
 ```
-python tools/geojson_a_sql.py carpeta_rutas --paraderos paraderos.geojson --generar-vuelta -o sql/02_datos_rutas.sql
+python tools/geojson_a_sql.py ../mis_rutas/RutasKML -o sql/02_datos_rutas.sql
 ```
-Dibujas solo el trazo de cada sentido (`L05_ida.geojson`, `L05_vuelta.geojson`); los paraderos se generan solos y se comparten entre las rutas que pasan a menos de 40 m. Hay un ejemplo en `tools/ejemplo/`.
+- **KML de My Maps** (recomendado): una ruta de conducción por combi con 3 puntos (A inicio, B donde da la vuelta, C regreso); se parte sola en Ida y Vuelta. El color de la línea en My Maps (o la palabra del nombre: Morada, Verde...) es el color de la ruta en la app.
+- Los paraderos se generan solos y se comparten entre las rutas que pasan a menos de 40 m.
+- El SQL generado **se puede ejecutar varias veces sin borrar cuentas**: reemplaza paraderos y trazados, actualiza las rutas (ids estables guardados en `tools/ids_rutas.json`), borra las que ya no existen y sube `config.datos_version` para que los teléfonos se actualicen.
 
 ## Estructura del proyecto
 
 ```
 sql/                    Scripts que TÚ ejecutas para crear tablas y cargar datos
-  01_crear_tablas.sql     rutas, paraderos, ruta_paraderos, ruta_puntos, usuarios, viajes, favoritos, lugares, contactos, comparticiones
-  02_datos_linea1.sql     Línea 1 (27 paraderos, 117 puntos de trazado)
+  01_crear_tablas.sql     Versión 3 (18 tablas). BORRA y crea todo: empresas, rutas, paraderos, ruta_paraderos,
+                          ruta_puntos, puntos_interes, config, usuarios, viajes, favoritos, lugares, contactos,
+                          comparticiones, codigos_correo, calificaciones, reportes, reporte_confirmaciones, notificaciones
+  02_datos_rutas.sql      Tus rutas (lo genera tools/geojson_a_sql.py)
+  03_migrar_v3.sql        Pasa una base v2 a v3 SIN borrar datos (alternativa a 01)
+  02_datos_linea1.sql     Demo antiguo (v2, ya no se usa)
 src/main/java/com/rutaya/service/
   entity/       Una clase por tabla
   repository/   Consultas a la base de datos

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-RutaYa - convierte rutas dibujadas en geojson.io en un script SQL (MySQL / PostgreSQL).
+RutaYa - convierte rutas dibujadas en Google My Maps (.kml) o geojson.io (.geojson) en un script SQL (MySQL / PostgreSQL).
 
 IDEA: tú dibujas solo el TRAZO de cada ruta. Los paraderos se calculan solos:
   1. Los paraderos que tú pones a mano (con nombre) se respetan.
@@ -18,27 +18,43 @@ ENTRADA
                        Si el archivo tiene Point (puntos), se toman como paraderos manuales.
     --paraderos ARCH   (opcional) un .geojson con TODOS tus paraderos propios (Point). Propiedad "nombre".
 
+KML (Google My Maps, recomendado): exporta "Todo el mapa" como KML y deja el .kml en la carpeta.
+    Una ruta de conducción por combi con 3 puntos: A (inicio), B (donde da la vuelta) y C (regreso).
+    Si el nombre no termina en _ida/_vuelta, se parte sola en Ida y Vuelta en B. Los marcadores A/B/C no son paraderos.
+
 IDA Y VUELTA: cada sentido es una ruta distinta ("Línea 5 – Ida", "Línea 5 – Vuelta") y comparten paraderos.
     Dibuja los dos, o dibuja solo la ida y usa --generar-vuelta (crea la vuelta invirtiendo la ida).
 
+EL SQL QUE GENERA (versión 3) se puede ejecutar las veces que quieras, sin borrar cuentas:
+    - borra y vuelve a crear paraderos, ruta_paraderos y ruta_puntos;
+    - inserta o actualiza las rutas (id estable por nombre, guardado en ids_rutas.json junto a este script);
+      al actualizar NO toca precio, horario, frecuencia ni empresa (por si los editaste en el panel);
+    - borra las rutas que ya no están en tus archivos;
+    - sube config.datos_version para que los teléfonos descarguen las rutas nuevas.
+    COLOR de cada ruta: propiedad "color"/"stroke", o el color de la línea en My Maps, o el color de su
+    nombre (Morada, Verde, Roja...), o uno de una paleta.
+
 OPCIONES
     -o, --salida ARCHIVO     SQL de salida (por defecto 02_datos_rutas.sql)
-    --inicio-ruta N          id de la primera ruta (por defecto 100; el demo usa 8)
-    --inicio-paradero N      id del primer paradero (por defecto 1000; el demo usa 10-36)
+    --mysql                  genera SQL para MySQL/MariaDB (por defecto PostgreSQL / Neon)
+    --inicio-ruta N          id de la primera ruta nueva (por defecto 100)
+    --inicio-paradero N      id del primer paradero (por defecto 1000)
+    --hora-inicio HH:MM      primera salida del día por defecto (05:30)
+    --hora-fin HH:MM         última salida del día por defecto (22:00)
     --cada M                 separación objetivo entre paraderos generados (250 m)
     --desvio M               un paradero sirve a una ruta si queda a menos de M m del trazo (40)
     --union M                paraderos a menos de M m se consideran el mismo (30)
     --generar-vuelta         crea la vuelta de las rutas "ida" que no tengan su "vuelta"
     --circular               cierra todas las rutas como circuito (o propiedad circular=true en la línea)
     --tipo TEXTO             tipo de transporte por defecto (Combi)
-    --precio X               precio por defecto (2.00)
+    --precio X               pasaje entero por defecto (1.50); el medio pasaje es la mitad (redondeada)
     --frecuencia N           minutos entre combis por defecto (10)
     --velocidad M            m/min de la combi para estimar el tiempo del recorrido (300)
     --nombres-calles         pone a los paraderos el nombre de su calle (usa Nominatim por internet, ~1 s por
                              paradero; guarda un caché nombres_cache.json para no repetir)
 
 PERSONALIZAR UNA RUTA (opcional): en geojson.io, clic en la línea > propiedades:
-    nombre, tipo, precio, frecuencia, vuelta (minutos del recorrido), circular (true/false)
+    nombre, tipo, precio, frecuencia, vuelta (minutos del recorrido), circular (true/false), color (#RRGGBB)
 PERSONALIZAR UN PARADERO: propiedad "nombre" en el punto.
 
 El SQL se ejecuta DESPUÉS de 01_crear_tablas.sql.
@@ -144,6 +160,134 @@ def leer_archivo(ruta_archivo):
     return lineas, puntos
 
 
+def _etq(e):
+    return e.tag.rsplit("}", 1)[-1]
+
+
+def leer_kml(ruta_archivo, base, avisos):
+    """Lee un .kml exportado de Google My Maps. Devuelve (lineas, puntos) como features tipo GeoJSON.
+
+    - Cada capa con una ruta de conducción trae 1 línea + marcadores (A, B, C...). Esos marcadores NO son
+      paraderos: se usan solo para saber dónde da la vuelta la combi.
+    - Línea cerrada (empieza y termina en el mismo sitio) con 3+ marcadores y sin _ida/_vuelta en el nombre:
+      se parte en Ida y Vuelta en el marcador más lejano del inicio.
+    - Marcadores sueltos (capa sin línea) = paraderos manuales, con el nombre del marcador.
+    - Nombre: si el archivo tiene una sola ruta, el del archivo; si tiene varias, el de cada línea/capa.
+    """
+    import xml.etree.ElementTree as ET
+    raiz = ET.parse(ruta_archivo).getroot()
+
+    def coords_de(elem):
+        for x in elem.iter():
+            if _etq(x) == "coordinates":
+                return [[float(v) for v in t.split(",")[:2]] for t in (x.text or "").split()]
+        return []
+
+    contenedores = []
+
+    def buscar(e):
+        if any(_etq(c) == "Placemark" for c in e):
+            contenedores.append(e)
+        for c in e:
+            if _etq(c) in ("Document", "Folder"):
+                buscar(c)
+
+    buscar(raiz)
+    rutas_kml, puntos = [], []
+    for cont in contenedores:
+        lins, pts = [], []
+        for pm in cont:
+            if _etq(pm) != "Placemark":
+                continue
+            nom = next(((c.text or "").strip() for c in pm if _etq(c) == "name"), "")
+            estilo = next(((c.text or "").strip() for c in pm if _etq(c) == "styleUrl"), "")
+            if any(_etq(x) == "LineString" for x in pm.iter()):
+                m = re.search(r"line-([0-9A-Fa-f]{6})", estilo)
+                # 1267FF es el azul que My Maps pone por defecto: se trata como "sin color elegido"
+                color = "#" + m.group(1).upper() if m and m.group(1).upper() != "1267FF" else None
+                lins.append((nom, coords_de(pm), color))
+            elif any(_etq(x) == "Point" for x in pm.iter()):
+                c = coords_de(pm)
+                if c:
+                    pts.append((nom, c[0]))
+        if lins:
+            for nom, c, color in lins:
+                rutas_kml.append((nom, c, color, [p for _, p in pts]))
+        else:
+            puntos.extend(pts)
+
+    unico = len(rutas_kml) == 1
+    salida = []
+    for nom, c, color, marc in rutas_kml:
+        b = base if unico else (nom or base)
+        if re.split(r"[_\-\s]+", b.strip())[-1].lower() in ("ida", "vuelta"):
+            salida.append((titulo_nombre(b), c, color))
+            continue
+        cerrada = haversine(lat_lng(c[0]), lat_lng(c[-1])) < 200
+        if len(marc) >= 3 and cerrada:
+            lejos = max(marc, key=lambda p: haversine(lat_lng(marc[0]), lat_lng(p)))
+            k = min(range(len(c)), key=lambda i: haversine(lat_lng(c[i]), lat_lng(lejos)))
+            if 2 <= k <= len(c) - 3:
+                salida.append((titulo_nombre(b + "_ida"), c[:k + 1], color))
+                salida.append((titulo_nombre(b + "_vuelta"), c[k:], color))
+                continue
+        if len(marc) >= 3 and not cerrada:
+            avisos.append(f"{b}: tiene 3+ marcadores pero no termina donde empieza; no la partí en ida y vuelta.")
+        salida.append((titulo_nombre(b), c, color))
+
+    lineas = [{"properties": {"nombre": n, "color": col}, "geometry": {"type": "LineString", "coordinates": c}}
+              for n, c, col in salida]
+    pts_f = [{"properties": {"nombre": n}, "geometry": {"type": "Point", "coordinates": p}} for n, p in puntos]
+    return lineas, pts_f
+
+
+PALETA = ["#7C3AED", "#16A34A", "#DC2626", "#2563EB", "#EA580C", "#DB2777",
+          "#0891B2", "#CA8A04", "#4F46E5", "#059669", "#9333EA", "#B45309"]
+
+# palabra en el nombre de la línea -> color (sin tildes, en minúsculas)
+COLORES_NOMBRE = [("morad", "#7C3AED"), ("violet", "#7C3AED"), ("verde", "#16A34A"), ("roj", "#DC2626"),
+                  ("azul", "#2563EB"), ("amarill", "#CA8A04"), ("naranj", "#EA580C"), ("rosad", "#DB2777"),
+                  ("celest", "#0891B2"), ("turques", "#0D9488"), ("marron", "#92400E"), ("negr", "#1F2937"),
+                  ("gris", "#6B7280"), ("blanc", "#94A3B8"), ("dorad", "#B45309"), ("guind", "#881337")]
+
+
+def nombre_base(nombre):
+    """'Línea 5 – Ida' -> 'Línea 5' (la ida y la vuelta comparten color)."""
+    for suf in (" – Ida", " – Vuelta"):
+        if nombre.endswith(suf):
+            return nombre[: -len(suf)]
+    return nombre
+
+
+def color_de_ruta(nombre, props):
+    c = str(props.get("color") or props.get("stroke") or "").strip()
+    if re.fullmatch(r"#?[0-9A-Fa-f]{6}", c):
+        return "#" + c.lstrip("#").upper()
+    import unicodedata
+    plano = "".join(ch for ch in unicodedata.normalize("NFD", nombre_base(nombre).lower())
+                    if unicodedata.category(ch) != "Mn")
+    for palabra, col in COLORES_NOMBRE:
+        if palabra in plano:
+            return col
+    import zlib
+    return PALETA[zlib.crc32(nombre_base(nombre).encode("utf-8")) % len(PALETA)]
+
+
+def hora_sql(texto, defecto):
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})", str(texto or "").strip())
+    if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59:
+        m = re.fullmatch(r"(\d{1,2}):(\d{2})", defecto)
+    return f"'{int(m.group(1)):02d}:{m.group(2)}:00'"
+
+
+def cargar_ids(ruta):
+    try:
+        with open(ruta, encoding="utf-8") as f:
+            return {str(k): int(v) for k, v in json.load(f).items()}
+    except (OSError, ValueError):
+        return {}
+
+
 def main():
     ap = argparse.ArgumentParser(description="GeoJSON de rutas -> SQL de RutaYa")
     ap.add_argument("entrada")
@@ -158,7 +302,12 @@ def main():
     ap.add_argument("--circular", action="store_true")
     ap.add_argument("--no-circular", action="store_true", help=argparse.SUPPRESS)  # compatibilidad
     ap.add_argument("--tipo", default="Combi")
-    ap.add_argument("--precio", type=float, default=2.00)
+    ap.add_argument("--precio", type=float, default=1.50)
+    ap.add_argument("--hora-inicio", default="05:30")
+    ap.add_argument("--hora-fin", default="22:00")
+    ap.add_argument("--mysql", action="store_true")
+    ap.add_argument("--ids", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "ids_rutas.json"),
+                    help=argparse.SUPPRESS)
     ap.add_argument("--frecuencia", type=int, default=10)
     ap.add_argument("--velocidad", type=float, default=300.0)
     ap.add_argument("--vuelta", type=int, default=None, help=argparse.SUPPRESS)  # compatibilidad
@@ -168,16 +317,22 @@ def main():
     avisos = []
     # ---------------- leer rutas y paraderos manuales ----------------
     if os.path.isdir(args.entrada):
-        archivos = sorted(glob.glob(os.path.join(args.entrada, "*.geojson")) + glob.glob(os.path.join(args.entrada, "*.json")))
+        archivos = sorted(glob.glob(os.path.join(args.entrada, "*.geojson")) + glob.glob(os.path.join(args.entrada, "*.json"))
+                          + glob.glob(os.path.join(args.entrada, "*.kml")))
+        for kmz in glob.glob(os.path.join(args.entrada, "*.kmz")):
+            avisos.append(f"{os.path.basename(kmz)}: no leo .kmz; expórtalo como KML (casilla 'Exportar como KML').")
     else:
         archivos = [args.entrada]
     if not archivos:
-        raise SystemExit("No encontré archivos .geojson en la carpeta.")
+        raise SystemExit("No encontré archivos .geojson ni .kml en la carpeta.")
 
     rutas, manuales = [], []   # manuales: (punto, nombre)
     for a in archivos:
         base = os.path.splitext(os.path.basename(a))[0]
-        lineas, puntos = leer_archivo(a)
+        if a.lower().endswith(".kml"):
+            lineas, puntos = leer_kml(a, base, avisos)
+        else:
+            lineas, puntos = leer_archivo(a)
         if not lineas:
             raise SystemExit(f"{base}: no tiene ninguna línea (LineString).")
         for f in lineas:
@@ -292,8 +447,15 @@ def main():
     # pasada 2: asignación final (un paradero sirve a toda ruta que pase cerca) y orden
     filas_ruta, filas_rp, filas_pt = [], [], []
     usados_global = set()
-    for i, r in enumerate(rutas):
-        rid = args.inicio_ruta + i
+    # ids estables: la misma ruta (mismo nombre) conserva su id entre cargas -> no se pierden favoritos
+    ids = cargar_ids(args.ids)
+    siguiente = max([args.inicio_ruta - 1] + list(ids.values())) + 1
+    for r in rutas:
+        if r.nombre not in ids:
+            ids[r.nombre] = siguiente
+            siguiente += 1
+    for r in rutas:
+        rid = ids[r.nombre]
         asig = asignar(r)
         # quitar paraderos casi encimados dentro de la misma ruta (queda el manual / el más pegado al trazo)
         finales = []
@@ -320,9 +482,13 @@ def main():
                 return defecto
         tipo = str(r.props.get("tipo") or args.tipo)
         precio = num("precio", args.precio, float)
+        medio = math.ceil(precio / 2 * 10 - 1e-9) / 10
         frec = num("frecuencia", args.frecuencia, int)
         filas_ruta.append((rid, r.nombre, tipo, "Ruta trazada a mano (datos de prueba).", "TRUE" if r.circular else "FALSE",
-                           vuelta, frec, f"{precio:.2f}"))
+                           vuelta, frec, f"{precio:.2f}", f"{medio:.2f}",
+                           hora_sql(r.props.get("hora_inicio"), args.hora_inicio),
+                           hora_sql(r.props.get("hora_fin"), args.hora_fin),
+                           color_de_ruta(r.nombre, r.props)))
         for orden, (prog, d, p) in enumerate(finales, start=1):
             filas_rp.append((rid, orden, p["id"], int(round(vuelta * prog / r.total))))
             usados_global.add(p["id"])
@@ -347,15 +513,36 @@ def main():
             out.append(",\n".join("  (" + fmt(f) + ")" for f in filas[ini:ini + 200]) + ";\n")
         return "\n".join(out)
 
+    version = time.strftime("%Y%m%d%H%M%S")
+    cols_ruta = ("id, nombre, tipo_transporte, descripcion, es_circular, minutos_vuelta, frecuencia_min, "
+                 "precio, precio_medio, hora_inicio, hora_fin, color")
+    # al actualizar una ruta que ya existe solo cambia lo que viene del dibujo (precio, horario, etc. se respetan)
+    if args.mysql:
+        upsert = ("ON DUPLICATE KEY UPDATE nombre = VALUES(nombre), es_circular = VALUES(es_circular), "
+                  "minutos_vuelta = VALUES(minutos_vuelta), color = VALUES(color)")
+    else:
+        upsert = ("ON CONFLICT (id) DO UPDATE SET nombre = EXCLUDED.nombre, es_circular = EXCLUDED.es_circular, "
+                  "minutos_vuelta = EXCLUDED.minutos_vuelta, color = EXCLUDED.color")
+    filas_txt = ",\n".join(
+        f"  ({t[0]}, {sql_texto(t[1])}, {sql_texto(t[2])}, {sql_texto(t[3])}, {t[4]}, {t[5]}, {t[6]}, "
+        f"{t[7]}, {t[8]}, {t[9]}, {t[10]}, {sql_texto(t[11])})" for t in filas_ruta)
+    ids_actuales = ", ".join(str(t[0]) for t in filas_ruta)
+
     with open(args.salida, "w", encoding="utf-8", newline="\n") as f:
         f.write("-- =====================================================================\n")
         f.write("-- RutaYa API - Paso 2: rutas, paraderos y trazados (generado con geojson_a_sql.py)\n")
-        f.write(f"-- {len(rutas)} ruta(s), {len(paraderos)} paradero(s) distintos. Ejecutar DESPUÉS de 01_crear_tablas.sql.\n")
-        f.write("-- Datos de prueba, no oficiales.\n")
+        f.write(f"-- {len(rutas)} ruta(s), {len(paraderos)} paradero(s) distintos. Base de datos versión 3.\n")
+        f.write("-- Se puede ejecutar varias veces: reemplaza las rutas SIN borrar cuentas, viajes ni favoritos.\n")
+        f.write(f"-- Para {'MySQL / MariaDB' if args.mysql else 'PostgreSQL (Neon)'}. Datos de prueba, no oficiales.\n")
         f.write("-- =====================================================================\n\n")
-        f.write(bloque("rutas", "id, nombre, tipo_transporte, descripcion, es_circular, minutos_vuelta, frecuencia_min, precio",
-                       filas_ruta, lambda t: f"{t[0]}, {sql_texto(t[1])}, {sql_texto(t[2])}, {sql_texto(t[3])}, {t[4]}, {t[5]}, {t[6]}, {t[7]}"))
-        f.write("\n")
+        f.write("START TRANSACTION;\n\n" if args.mysql else "BEGIN;\n\n")
+        f.write("-- 1. Se borran paraderos y trazados (se vuelven a crear abajo)\n")
+        f.write("DELETE FROM ruta_puntos;\nDELETE FROM ruta_paraderos;\nDELETE FROM paraderos;\n\n")
+        f.write("-- 2. Rutas: se insertan las nuevas y se actualizan las que ya existían\n")
+        f.write(f"INSERT INTO rutas ({cols_ruta}) VALUES\n{filas_txt}\n{upsert};\n\n")
+        f.write("-- 3. Rutas que ya no están en tus archivos\n")
+        f.write(f"DELETE FROM rutas WHERE id NOT IN ({ids_actuales});\n\n")
+        f.write("-- 4. Paraderos, paraderos de cada ruta y trazados\n")
         f.write(bloque("paraderos", "id, nombre, direccion, latitud, longitud",
                        [(p["id"], p["nombre"], p["direccion"], p["lat"], p["lng"]) for p in paraderos],
                        lambda t: f"{t[0]}, {sql_texto(t[1])}, {sql_texto(t[2]) if t[2] else 'NULL'}, {t[3]}, {t[4]}"))
@@ -365,6 +552,16 @@ def main():
         f.write("\n")
         f.write(bloque("ruta_puntos", "ruta_id, orden, latitud, longitud", filas_pt,
                        lambda t: f"{t[0]}, {t[1]}, {t[2]}, {t[3]}"))
+        f.write("\n-- 5. Nueva versión de los datos: los teléfonos descargarán las rutas actualizadas\n")
+        f.write(f"UPDATE config SET valor = '{version}', actualizado = CURRENT_TIMESTAMP WHERE clave = 'datos_version';\n\n")
+        f.write("COMMIT;\n")
+
+    # se guardan los ids solo de rutas existentes (las borradas dejan de reservar su id)
+    try:
+        with open(args.ids, "w", encoding="utf-8") as f:
+            json.dump({r.nombre: ids[r.nombre] for r in rutas}, f, ensure_ascii=False, indent=1)
+    except OSError as e:
+        avisos.append(f"No pude guardar {args.ids}: {e}")
 
     usos = len(filas_rp)
     compartidos = sum(1 for p in paraderos if sum(1 for fr in filas_rp if fr[2] == p["id"]) > 1)
@@ -373,7 +570,8 @@ def main():
           f"| asignaciones ruta-paradero: {usos} | puntos de trazado: {len(filas_pt)}")
     for r, fila in zip(rutas, filas_ruta):
         n = sum(1 for fr in filas_rp if fr[0] == fila[0])
-        print(f"    id {fila[0]:>4}  {n:>3} paraderos  {r.total / 1000:5.1f} km  {r.nombre}")
+        print(f"    id {fila[0]:>4}  {n:>3} paraderos  {r.total / 1000:5.1f} km  {fila[11]}  {r.nombre}")
+    print(f"  versión de datos: {version}")
     for a in avisos:
         print("  AVISO:", a)
 
