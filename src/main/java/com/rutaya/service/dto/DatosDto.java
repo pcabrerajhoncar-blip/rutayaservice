@@ -30,6 +30,8 @@ public record DatosDto(
             String descripcion,
             @JsonProperty("empresa_id") Integer empresaId,
             String color,
+            /** NORMAL o LLENA_Y_SALE. */
+            String modalidad,
             boolean circular,
             @JsonProperty("minutos_vuelta") Integer minutosVuelta,
             @JsonProperty("frecuencia_min") Integer frecuenciaMin,

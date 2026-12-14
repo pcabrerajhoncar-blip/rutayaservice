@@ -56,6 +56,10 @@ public class Ruta {
     @Column(name = "color", length = 7)
     private String color;
 
+    /** NORMAL = frecuencia fija; LLENA_Y_SALE = la combi sale cuando se llena. */
+    @Column(name = "modalidad", nullable = false, length = 20)
+    private String modalidad = "NORMAL";
+
     @Column(name = "empresa_id")
     private Integer empresaId;
 
@@ -74,5 +78,6 @@ public class Ruta {
     public String getHoraInicio() { return horaInicio; }
     public String getHoraFin() { return horaFin; }
     public String getColor() { return color; }
+    public String getModalidad() { return modalidad; }
     public Integer getEmpresaId() { return empresaId; }
 }

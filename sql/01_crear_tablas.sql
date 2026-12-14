@@ -55,6 +55,7 @@ CREATE TABLE rutas (
     hora_inicio     TIME,                       -- primera salida del día
     hora_fin        TIME,                       -- última salida del día
     color           VARCHAR(7),                 -- color de la línea en el mapa, ej. #7C3AED
+    modalidad       VARCHAR(20)   NOT NULL DEFAULT 'NORMAL',  -- NORMAL | LLENA_Y_SALE (sale cuando se llena)
     empresa_id      INTEGER,
     CONSTRAINT pk_rutas PRIMARY KEY (id),
     CONSTRAINT fk_ruta_empresa FOREIGN KEY (empresa_id) REFERENCES empresas (id) ON DELETE SET NULL

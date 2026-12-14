@@ -50,8 +50,9 @@ OPCIONES
     --precio X               pasaje entero por defecto (1.50); el medio pasaje es la mitad (redondeada)
     --frecuencia N           minutos entre combis por defecto (10)
     --velocidad M            m/min de la combi para estimar el tiempo del recorrido (300)
-    --nombres-calles         pone a los paraderos el nombre de su calle (usa Nominatim por internet, ~1 s por
-                             paradero; guarda un caché nombres_cache.json para no repetir)
+    --nombres-calles         pone a los paraderos el nombre de su calle y barrio (usa Nominatim por internet,
+                             ~1 s por paradero; guarda un caché nombres_cache.json junto al script).
+                             Los marcadores A/B con nombre de dirección ya dan nombre al inicio y al retorno.
 
 PERSONALIZAR UNA RUTA (opcional): en geojson.io, clic en la línea > propiedades:
     nombre, tipo, precio, frecuencia, vuelta (minutos del recorrido), circular (true/false), color (#RRGGBB)
@@ -164,6 +165,45 @@ def _etq(e):
     return e.tag.rsplit("}", 1)[-1]
 
 
+_PLUS_CODE = re.compile(r"^[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,3}\b", re.I)
+
+
+def nombre_de_marcador(texto):
+    """'Av. Chinchaysuyo Mz.55 - Lt.5, Chiclayo 14008, Perú' -> 'Av. Chinchaysuyo Mz.55 - Lt.5'.
+    Devuelve '' si el nombre no sirve (vacío, 'A'/'B', o un código de Google como '54X5+HW')."""
+    t = (texto or "").strip()
+    if not t or _PLUS_CODE.match(t):
+        return ""
+    t = t.split(",")[0].strip()
+    return t if len(t) > 2 else ""
+
+
+CONFIG = {}   # nombre de capa -> ajustes (ver config_rutas.json)
+
+
+def cargar_config(ruta):
+    global CONFIG
+    try:
+        with open(ruta, encoding="utf-8") as f:
+            CONFIG = {str(k).strip(): v for k, v in (json.load(f).get("rutas") or {}).items()}
+    except (OSError, ValueError):
+        CONFIG = {}
+
+
+def cfg_de(nombre):
+    return CONFIG.get(str(nombre).strip(), {})
+
+
+def props_de_cfg(cfg):
+    pr = {}
+    for k in ("precio", "frecuencia", "tipo"):
+        if cfg.get(k) not in (None, ""):
+            pr[k] = cfg[k]
+    if cfg.get("directo"):
+        pr["modalidad"] = "LLENA_Y_SALE"
+    return pr
+
+
 def leer_kml(ruta_archivo, base, avisos):
     """Lee un .kml exportado de Google My Maps. Devuelve (lineas, puntos) como features tipo GeoJSON.
 
@@ -212,31 +252,59 @@ def leer_kml(ruta_archivo, base, avisos):
                     pts.append((nom, c[0]))
         if lins:
             for nom, c, color in lins:
-                rutas_kml.append((nom, c, color, [p for _, p in pts]))
+                rutas_kml.append((nom, c, color, [p for _, p in pts], pts))
         else:
             puntos.extend(pts)
 
     unico = len(rutas_kml) == 1
     salida = []
-    for nom, c, color, marc in rutas_kml:
+    for nom, c, color, marc, marc_nom in rutas_kml:
         b = base if unico else (nom or base)
+        cfg = cfg_de(b)
+        if cfg.get("excluir"):
+            avisos.append(f"{b}: excluida por config_rutas.json ({cfg.get('motivo', 'sin motivo')}).")
+            continue
+        extra = props_de_cfg(cfg)
+        if cfg.get("nombre"):
+            b = str(cfg["nombre"]).strip()
+        if cfg.get("color") and not color:
+            color = str(cfg["color"])
+        if cfg.get("directo"):
+            # "sale cuando se llena": solo se dibuja la ida; la vuelta se genera invirtiendo el trazo
+            if haversine(lat_lng(c[0]), lat_lng(c[-1])) < 200:
+                avisos.append(f"{b}: marcada como directa pero el trazo es cerrado; dibuja solo la ida (A -> B).")
+            if len(marc_nom) >= 2:
+                for n_m, p_m in (marc_nom[0], marc_nom[-1]):
+                    limpio = nombre_de_marcador(n_m)
+                    if limpio:
+                        puntos.append((limpio, p_m))
+            salida.append((titulo_nombre(b + "_ida"), c, color, extra))
+            salida.append((titulo_nombre(b + "_vuelta"), list(reversed(c)), color, extra))
+            continue
         if re.split(r"[_\-\s]+", b.strip())[-1].lower() in ("ida", "vuelta"):
-            salida.append((titulo_nombre(b), c, color))
+            salida.append((titulo_nombre(b), c, color, extra))
             continue
         cerrada = haversine(lat_lng(c[0]), lat_lng(c[-1])) < 200
         if len(marc) >= 3 and cerrada:
             lejos = max(marc, key=lambda p: haversine(lat_lng(marc[0]), lat_lng(p)))
             k = min(range(len(c)), key=lambda i: haversine(lat_lng(c[i]), lat_lng(lejos)))
             if 2 <= k <= len(c) - 3:
-                salida.append((titulo_nombre(b + "_ida"), c[:k + 1], color))
-                salida.append((titulo_nombre(b + "_vuelta"), c[k:], color))
+                # el inicio (A) y el punto de retorno (B) son terminales reales: si el marcador tiene un nombre
+                # útil (una dirección), ese paradero se llamará así en vez de "Paradero 1063"
+                terminales = [marc_nom[0]] + [t for t in marc_nom if t[1] == lejos][:1]
+                for n_m, p_m in terminales:
+                    limpio = nombre_de_marcador(n_m)
+                    if limpio:
+                        puntos.append((limpio, p_m))
+                salida.append((titulo_nombre(b + "_ida"), c[:k + 1], color, extra))
+                salida.append((titulo_nombre(b + "_vuelta"), c[k:], color, extra))
                 continue
         if len(marc) >= 3 and not cerrada:
             avisos.append(f"{b}: tiene 3+ marcadores pero no termina donde empieza; no la partí en ida y vuelta.")
-        salida.append((titulo_nombre(b), c, color))
+        salida.append((titulo_nombre(b), c, color, extra))
 
-    lineas = [{"properties": {"nombre": n, "color": col}, "geometry": {"type": "LineString", "coordinates": c}}
-              for n, c, col in salida]
+    lineas = [{"properties": {**ex, "nombre": n, "color": col}, "geometry": {"type": "LineString", "coordinates": c}}
+              for n, c, col, ex in salida]
     pts_f = [{"properties": {"nombre": n}, "geometry": {"type": "Point", "coordinates": p}} for n, p in puntos]
     return lineas, pts_f
 
@@ -312,7 +380,10 @@ def main():
     ap.add_argument("--velocidad", type=float, default=300.0)
     ap.add_argument("--vuelta", type=int, default=None, help=argparse.SUPPRESS)  # compatibilidad
     ap.add_argument("--nombres-calles", action="store_true")
+    ap.add_argument("--config", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "config_rutas.json"),
+                    help="archivo con precio, nombre, directo y exclusiones por ruta (config_rutas.json)")
     args = ap.parse_args()
+    cargar_config(args.config)
 
     avisos = []
     # ---------------- leer rutas y paraderos manuales ----------------
@@ -484,11 +555,13 @@ def main():
         precio = num("precio", args.precio, float)
         medio = math.ceil(precio / 2 * 10 - 1e-9) / 10
         frec = num("frecuencia", args.frecuencia, int)
+        modalidad = "LLENA_Y_SALE" if str(r.props.get("modalidad") or "").upper() == "LLENA_Y_SALE" else "NORMAL"
         filas_ruta.append((rid, r.nombre, tipo, "Ruta trazada a mano (datos de prueba).", "TRUE" if r.circular else "FALSE",
                            vuelta, frec, f"{precio:.2f}", f"{medio:.2f}",
                            hora_sql(r.props.get("hora_inicio"), args.hora_inicio),
                            hora_sql(r.props.get("hora_fin"), args.hora_fin),
-                           color_de_ruta(r.nombre, r.props)))
+                           color_de_ruta(r.nombre, r.props), modalidad,
+                           r.props.get("precio") not in (None, "")))
         for orden, (prog, d, p) in enumerate(finales, start=1):
             filas_rp.append((rid, orden, p["id"], int(round(vuelta * prog / r.total))))
             usados_global.add(p["id"])
@@ -515,17 +588,20 @@ def main():
 
     version = time.strftime("%Y%m%d%H%M%S")
     cols_ruta = ("id, nombre, tipo_transporte, descripcion, es_circular, minutos_vuelta, frecuencia_min, "
-                 "precio, precio_medio, hora_inicio, hora_fin, color")
+                 "precio, precio_medio, hora_inicio, hora_fin, color, modalidad")
     # al actualizar una ruta que ya existe solo cambia lo que viene del dibujo (precio, horario, etc. se respetan)
     if args.mysql:
         upsert = ("ON DUPLICATE KEY UPDATE nombre = VALUES(nombre), es_circular = VALUES(es_circular), "
-                  "minutos_vuelta = VALUES(minutos_vuelta), color = VALUES(color)")
+                  "minutos_vuelta = VALUES(minutos_vuelta), color = VALUES(color), modalidad = VALUES(modalidad)")
     else:
         upsert = ("ON CONFLICT (id) DO UPDATE SET nombre = EXCLUDED.nombre, es_circular = EXCLUDED.es_circular, "
-                  "minutos_vuelta = EXCLUDED.minutos_vuelta, color = EXCLUDED.color")
+                  "minutos_vuelta = EXCLUDED.minutos_vuelta, color = EXCLUDED.color, modalidad = EXCLUDED.modalidad")
     filas_txt = ",\n".join(
         f"  ({t[0]}, {sql_texto(t[1])}, {sql_texto(t[2])}, {sql_texto(t[3])}, {t[4]}, {t[5]}, {t[6]}, "
-        f"{t[7]}, {t[8]}, {t[9]}, {t[10]}, {sql_texto(t[11])})" for t in filas_ruta)
+        f"{t[7]}, {t[8]}, {t[9]}, {t[10]}, {sql_texto(t[11])}, {sql_texto(t[12])})" for t in filas_ruta)
+    # precio escrito en config_rutas.json (o en las propiedades de la línea): se aplica también a rutas ya existentes
+    precios_sql = "".join(f"UPDATE rutas SET precio = {t[7]}, precio_medio = {t[8]}, frecuencia_min = {t[6]} WHERE id = {t[0]};\n"
+                          for t in filas_ruta if t[13])
     ids_actuales = ", ".join(str(t[0]) for t in filas_ruta)
 
     with open(args.salida, "w", encoding="utf-8", newline="\n") as f:
@@ -536,10 +612,18 @@ def main():
         f.write(f"-- Para {'MySQL / MariaDB' if args.mysql else 'PostgreSQL (Neon)'}. Datos de prueba, no oficiales.\n")
         f.write("-- =====================================================================\n\n")
         f.write("START TRANSACTION;\n\n" if args.mysql else "BEGIN;\n\n")
+        if not args.mysql:
+            f.write("-- 0. Columna nueva (modalidad): NORMAL = frecuencia fija, LLENA_Y_SALE = sale cuando se llena\n")
+            f.write("ALTER TABLE rutas ADD COLUMN IF NOT EXISTS modalidad VARCHAR(20) NOT NULL DEFAULT 'NORMAL';\n\n")
+        else:
+            f.write("-- 0. (MySQL) si todavía no existe la columna, ejecuta antes:\n")
+            f.write("--   ALTER TABLE rutas ADD COLUMN modalidad VARCHAR(20) NOT NULL DEFAULT 'NORMAL';\n\n")
         f.write("-- 1. Se borran paraderos y trazados (se vuelven a crear abajo)\n")
         f.write("DELETE FROM ruta_puntos;\nDELETE FROM ruta_paraderos;\nDELETE FROM paraderos;\n\n")
         f.write("-- 2. Rutas: se insertan las nuevas y se actualizan las que ya existían\n")
         f.write(f"INSERT INTO rutas ({cols_ruta}) VALUES\n{filas_txt}\n{upsert};\n\n")
+        if precios_sql:
+            f.write("-- 2b. Precios definidos en config_rutas.json\n" + precios_sql + "\n")
         f.write("-- 3. Rutas que ya no están en tus archivos\n")
         f.write(f"DELETE FROM rutas WHERE id NOT IN ({ids_actuales});\n\n")
         f.write("-- 4. Paraderos, paraderos de cada ruta y trazados\n")
@@ -570,47 +654,55 @@ def main():
           f"| asignaciones ruta-paradero: {usos} | puntos de trazado: {len(filas_pt)}")
     for r, fila in zip(rutas, filas_ruta):
         n = sum(1 for fr in filas_rp if fr[0] == fila[0])
-        print(f"    id {fila[0]:>4}  {n:>3} paraderos  {r.total / 1000:5.1f} km  {fila[11]}  {r.nombre}")
+        print(f"    id {fila[0]:>4}  {n:>3} paraderos  {r.total / 1000:5.1f} km  {fila[11]}  {fila[12]:<12} S/ {fila[7]}  {r.nombre}")
     print(f"  versión de datos: {version}")
     for a in avisos:
         print("  AVISO:", a)
 
 
 def poner_nombres_calles(paraderos, avisos):
-    """Nombra cada paradero con su calle usando Nominatim (necesita internet). Usa caché."""
-    ruta_cache = "nombres_cache.json"
+    """Nombra cada paradero automático con su calle usando Nominatim (necesita internet). Usa caché.
+    Nombre = calle (ej. 'Av. Mariano Cornejo'); dirección = barrio/urbanización. Los que tú nombraste no se tocan."""
+    ruta_cache = os.path.join(os.path.dirname(os.path.abspath(__file__)), "nombres_cache.json")
     cache = {}
     if os.path.exists(ruta_cache):
         with open(ruta_cache, encoding="utf-8") as f:
             cache = json.load(f)
-    usados = {}
-    for n, p in enumerate(paraderos, start=1):
+    pendientes = [p for p in paraderos if p["auto"]]
+    for n, p in enumerate(pendientes, start=1):
         clave = f"{p['lat']:.5f},{p['lng']:.5f}"
-        calle = cache.get(clave)
-        if calle is None:
-            calle = consultar_calle(p["lat"], p["lng"])
-            cache[clave] = calle or ""
+        dato = cache.get(clave)
+        if isinstance(dato, str):          # caché de la versión anterior
+            dato = {"calle": dato, "zona": ""}
+        if dato is None:
+            dato = consultar_calle(p["lat"], p["lng"])
+            if dato is None:               # sin internet / error: no se guarda para reintentar la próxima vez
+                avisos.append("No pude consultar Nominatim (¿sin internet?): los paraderos quedan con nombre numérico.")
+                break
+            cache[clave] = dato
             with open(ruta_cache, "w", encoding="utf-8") as f:
                 json.dump(cache, f, ensure_ascii=False)
             time.sleep(1.1)       # política de uso de Nominatim: máximo 1 consulta por segundo
-        if calle and p["auto"]:
-            usados[calle] = usados.get(calle, 0) + 1
-            p["nombre"] = f"Paradero {calle}" + (f" ({usados[calle]})" if usados[calle] > 1 else "")
-            p["direccion"] = calle
+        if dato.get("calle"):
+            p["nombre"] = dato["calle"]
+            p["direccion"] = dato.get("zona") or None
         if n % 25 == 0:
-            print(f"  nombres: {n}/{len(paraderos)}")
+            print(f"  nombres: {n}/{len(pendientes)}")
 
 
 def consultar_calle(lat, lng):
+    """Devuelve {'calle':..., 'zona':...}; None si falló la consulta."""
     url = "https://nominatim.openstreetmap.org/reverse?" + urllib.parse.urlencode(
         {"format": "jsonv2", "zoom": 17, "addressdetails": 1, "lat": f"{lat:.6f}", "lon": f"{lng:.6f}"})
     req = urllib.request.Request(url, headers={"User-Agent": "RutaYa-tools/1.0 (proyecto academico)", "Accept-Language": "es"})
     try:
         with urllib.request.urlopen(req, timeout=10) as r:
             a = json.load(r).get("address") or {}
-        return a.get("road") or a.get("pedestrian") or a.get("residential") or ""
     except Exception:
-        return ""
+        return None
+    calle = a.get("road") or a.get("pedestrian") or a.get("residential") or ""
+    zona = a.get("neighbourhood") or a.get("suburb") or a.get("quarter") or a.get("city_district") or ""
+    return {"calle": calle, "zona": zona}
 
 
 if __name__ == "__main__":

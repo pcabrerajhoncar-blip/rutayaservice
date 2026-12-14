@@ -1,4 +1,24 @@
 {
  "LineaMoradaB – Ida": 100,
- "LineaMoradaB – Vuelta": 101
+ "LineaMoradaB – Vuelta": 101,
+ "Ruta Kennedy – Ida": 114,
+ "Ruta Kennedy – Vuelta": 115,
+ "Directo Ferreñafe – Ida": 116,
+ "Directo Ferreñafe – Vuelta": 117,
+ "Ruta Pomalca – Ida": 118,
+ "Ruta Pomalca – Vuelta": 119,
+ "Chiclayo a Ferreñafe (Leoncio Prado) – Ida": 120,
+ "Chiclayo a Ferreñafe (Leoncio Prado) – Vuelta": 121,
+ "LineaRojaD – Ida": 102,
+ "LineaRojaD – Vuelta": 103,
+ "LineaMoradaC – Ida": 104,
+ "LineaMoradaC – Vuelta": 105,
+ "LineaVerdeC2 – Ida": 106,
+ "LineaVerdeC2 – Vuelta": 107,
+ "LineaLambayequeC1 – Ida": 108,
+ "LineaLambayequeC1 – Vuelta": 109,
+ "LineaGrisA3 – Ida": 110,
+ "LineaGrisA3 – Vuelta": 111,
+ "LineaAzulA – Ida": 112,
+ "LineaAzulA – Vuelta": 113
 }

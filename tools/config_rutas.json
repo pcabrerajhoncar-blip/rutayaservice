@@ -1,0 +1,14 @@
+{
+ "_ayuda": "Configuración por ruta. La clave es el nombre de la capa en My Maps (o del archivo si tiene una sola ruta). Campos: excluir (true = no se carga), nombre (nombre que verá el usuario), precio (pasaje entero), frecuencia (min; en 'directo' es la espera estimada), directo (true = sale cuando se llena: solo se dibuja la ida), tipo, color (#RRGGBB).",
+ "rutas": {
+  "LiniaMoradaB": {"excluir": true, "motivo": "duplicado de LineaMoradaB.kml"},
+  "Ruta Por Jorge Chavez": {"excluir": true, "motivo": "pendiente: 91 % igual a 'Ruta por rp'"},
+  "Ruta por rp": {"excluir": true, "motivo": "pendiente: 91 % igual a 'Ruta Por Jorge Chavez'"},
+  "Usat-Lambayeque": {"excluir": true, "motivo": "pendiente: no cierra y se cruza 76 % con LineaLambayequeC1"},
+  "Indicaciones de Av. Francisco Bolognesi 20, Chiclayo 14008, Perú a Av. Francisco Bolognesi 20, Chiclayo 14008, Perú": {"excluir": true, "motivo": "Bolognesi-Monsefú: pendiente de consulta"},
+  "Ruta Kennedy": {"nombre": "Ruta Kennedy", "precio": 1.50, "color": "#0E7490"},
+  "Pomalca": {"nombre": "Ruta Pomalca", "precio": 1.50, "color": "#B45309"},
+  "Indicaciones de Leoncio Prado 1145, Chiclayo 14001, Perú a Leoncio Prado 1145, Chiclayo 14001, Perú": {"nombre": "Chiclayo a Ferreñafe (Leoncio Prado)", "precio": 1.50, "color": "#BE185D"},
+  "Ruta a paradero Ferreñafe": {"nombre": "Directo Ferreñafe", "directo": true, "precio": 1.50, "frecuencia": 10, "color": "#4D7C0F"}
+ }
+}

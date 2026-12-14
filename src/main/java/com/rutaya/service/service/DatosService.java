@@ -100,7 +100,7 @@ public class DatosService {
         for (Ruta r : rutas) {
             items.add(new DatosDto.RutaItem(
                     r.getId(), r.getNombre(), r.getTipoTransporte(), r.getDescripcion(), r.getEmpresaId(),
-                    r.getColor(), r.isEsCircular(), r.getMinutosVuelta(), r.getFrecuenciaMin(),
+                    r.getColor(), r.getModalidad(), r.isEsCircular(), r.getMinutosVuelta(), r.getFrecuenciaMin(),
                     r.getPrecio(), r.getPrecioMedio(), hora(r.getHoraInicio()), hora(r.getHoraFin()),
                     paraderosPorRuta.getOrDefault(r.getId(), List.of()),
                     trazados.getOrDefault(r.getId(), List.of())));
