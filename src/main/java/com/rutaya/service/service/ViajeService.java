@@ -100,6 +100,10 @@ public class ViajeService {
         long viajes = viajeRepository.countByUsuarioIdAndEstado(usuarioId, "Finalizado");
         Long minutos = viajeRepository.sumaMinutos(usuarioId);
         BigDecimal gasto = viajeRepository.sumaCosto(usuarioId);
-        return new ResumenDto(viajes, minutos == null ? 0 : minutos, gasto == null ? BigDecimal.ZERO : gasto);
+        List<com.rutaya.service.dto.ComunidadDto.UsoRuta> top = viajeRepository.rutasMasUsadas(usuarioId).stream()
+                .limit(3)
+                .map(f -> new com.rutaya.service.dto.ComunidadDto.UsoRuta((String) f[0], ((Number) f[1]).longValue()))
+                .toList();
+        return new ResumenDto(viajes, minutos == null ? 0 : minutos, gasto == null ? BigDecimal.ZERO : gasto, top);
     }
 }

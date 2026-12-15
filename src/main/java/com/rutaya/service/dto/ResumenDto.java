@@ -1,7 +1,15 @@
 package com.rutaya.service.dto;
 
-import java.math.BigDecimal;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
-/** Estadísticas personales (viajes finalizados). */
-public record ResumenDto(long viajes, long minutos, BigDecimal gasto) {
+import java.math.BigDecimal;
+import java.util.List;
+
+/** Estadísticas personales (viajes finalizados) y las rutas que más usa la persona. */
+public record ResumenDto(
+        long viajes,
+        long minutos,
+        BigDecimal gasto,
+        @JsonProperty("mas_usadas") List<ComunidadDto.UsoRuta> masUsadas
+) {
 }

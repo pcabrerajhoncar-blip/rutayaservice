@@ -22,6 +22,14 @@ public interface ViajeRepository extends JpaRepository<Viaje, String> {
     @Query("select sum(v.costo) from Viaje v where v.usuarioId = :u and v.estado = 'Finalizado'")
     java.math.BigDecimal sumaCosto(@Param("u") String usuarioId);
 
+    /** [nombre de la ruta, cantidad de viajes] de una persona, las más usadas primero. */
+    @Query("select v.rutaNombre, count(v) from Viaje v where v.usuarioId = :u and v.estado = 'Finalizado' group by v.rutaNombre order by count(v) desc")
+    java.util.List<Object[]> rutasMasUsadas(@Param("u") String usuarioId);
+
+    /** [nombre de la ruta, cantidad de viajes] de toda la comunidad. */
+    @Query("select v.rutaNombre, count(v) from Viaje v where v.estado = 'Finalizado' group by v.rutaNombre order by count(v) desc")
+    java.util.List<Object[]> usoGeneral();
+
     @Modifying
     @Query("delete from Viaje v where v.usuarioId = :u")
     void borrarTodos(@Param("u") String usuarioId);
