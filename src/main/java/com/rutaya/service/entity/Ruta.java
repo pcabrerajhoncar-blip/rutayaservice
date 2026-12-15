@@ -60,8 +60,6 @@ public class Ruta {
     @Column(name = "modalidad", nullable = false, length = 20)
     private String modalidad = "NORMAL";
 
-    @Column(name = "empresa_id")
-    private Integer empresaId;
 
     protected Ruta() {
     }
@@ -79,5 +77,4 @@ public class Ruta {
     public String getHoraFin() { return horaFin; }
     public String getColor() { return color; }
     public String getModalidad() { return modalidad; }
-    public Integer getEmpresaId() { return empresaId; }
 }

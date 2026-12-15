@@ -7,8 +7,6 @@ import com.rutaya.service.entity.Ruta;
 import com.rutaya.service.entity.RutaParadero;
 import com.rutaya.service.entity.RutaPunto;
 import com.rutaya.service.repository.ConfigRepository;
-import com.rutaya.service.repository.EmpresaRepository;
-import com.rutaya.service.repository.PuntoInteresRepository;
 import com.rutaya.service.repository.RutaParaderoRepository;
 import com.rutaya.service.repository.RutaPuntoRepository;
 import com.rutaya.service.repository.RutaRepository;
@@ -22,7 +20,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Arma el paquete de datos que descarga el teléfono (rutas, paraderos, trazados, empresas y lugares populares).
+ * Arma el paquete de datos que descarga el teléfono (rutas, paraderos y trazados).
  * Se guarda en memoria y solo se vuelve a armar cuando cambia config.datos_version (al cargar rutas nuevas).
  */
 @Service
@@ -34,23 +32,17 @@ public class DatosService {
     private final RutaRepository rutaRepository;
     private final RutaParaderoRepository rutaParaderoRepository;
     private final RutaPuntoRepository rutaPuntoRepository;
-    private final EmpresaRepository empresaRepository;
-    private final PuntoInteresRepository puntoInteresRepository;
 
     private volatile DatosDto cache;
 
     public DatosService(ConfigRepository configRepository,
                         RutaRepository rutaRepository,
                         RutaParaderoRepository rutaParaderoRepository,
-                        RutaPuntoRepository rutaPuntoRepository,
-                        EmpresaRepository empresaRepository,
-                        PuntoInteresRepository puntoInteresRepository) {
+                        RutaPuntoRepository rutaPuntoRepository) {
         this.configRepository = configRepository;
         this.rutaRepository = rutaRepository;
         this.rutaParaderoRepository = rutaParaderoRepository;
         this.rutaPuntoRepository = rutaPuntoRepository;
-        this.empresaRepository = empresaRepository;
-        this.puntoInteresRepository = puntoInteresRepository;
     }
 
     /** Versión actual de los datos de transporte ("0" si nunca se cargaron rutas). */
@@ -99,22 +91,14 @@ public class DatosService {
         List<DatosDto.RutaItem> items = new ArrayList<>();
         for (Ruta r : rutas) {
             items.add(new DatosDto.RutaItem(
-                    r.getId(), r.getNombre(), r.getTipoTransporte(), r.getDescripcion(), r.getEmpresaId(),
+                    r.getId(), r.getNombre(), r.getTipoTransporte(), r.getDescripcion(),
                     r.getColor(), r.getModalidad(), r.isEsCircular(), r.getMinutosVuelta(), r.getFrecuenciaMin(),
                     r.getPrecio(), r.getPrecioMedio(), hora(r.getHoraInicio()), hora(r.getHoraFin()),
                     paraderosPorRuta.getOrDefault(r.getId(), List.of()),
                     trazados.getOrDefault(r.getId(), List.of())));
         }
 
-        List<DatosDto.EmpresaItem> empresas = empresaRepository.findAllByOrderByNombreAsc().stream()
-                .map(e -> new DatosDto.EmpresaItem(e.getId(), e.getNombre(), e.getTelefono(), e.getDescripcion()))
-                .toList();
-        List<DatosDto.PuntoItem> puntos = puntoInteresRepository.findByActivoTrueOrderByNombreAsc().stream()
-                .map(p -> new DatosDto.PuntoItem(p.getId(), p.getNombre(), p.getCategoria(), p.getDireccion(),
-                        p.getLatitud(), p.getLongitud()))
-                .toList();
-
-        return new DatosDto(version, empresas, new ArrayList<>(paraderos.values()), items, puntos);
+        return new DatosDto(version, new ArrayList<>(paraderos.values()), items);
     }
 
     /** "05:30:00" -> "05:30". */

@@ -1,14 +1,11 @@
 -- =====================================================================
--- RutaYa API - Paso 2: rutas, paraderos y trazados (generado con geojson_a_sql.py)
--- 22 ruta(s), 424 paradero(s) distintos. Base de datos versión 3.
+-- RutaYa API - 02_datos.sql: rutas, paraderos y trazados (generado con geojson_a_sql.py)
+-- 22 ruta(s), 424 paradero(s) distintos.
 -- Se puede ejecutar varias veces: reemplaza las rutas SIN borrar cuentas, viajes ni favoritos.
 -- Para PostgreSQL (Neon). Datos de prueba, no oficiales.
 -- =====================================================================
 
 BEGIN;
-
--- 0. Columna nueva (modalidad): NORMAL = frecuencia fija, LLENA_Y_SALE = sale cuando se llena
-ALTER TABLE rutas ADD COLUMN IF NOT EXISTS modalidad VARCHAR(20) NOT NULL DEFAULT 'NORMAL';
 
 -- 1. Se borran paraderos y trazados (se vuelven a crear abajo)
 DELETE FROM ruta_puntos;

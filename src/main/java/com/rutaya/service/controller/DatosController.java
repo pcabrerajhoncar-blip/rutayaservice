@@ -26,7 +26,7 @@ public class DatosController {
         return ApiResponse.ok(Map.of("version", datosService.version()));
     }
 
-    /** GET /api/datos -> rutas, paraderos, trazados, empresas y lugares populares en un solo paquete. */
+    /** GET /api/datos -> rutas, paraderos y trazados en un solo paquete. */
     @GetMapping
     public ApiResponse<DatosDto> datos() {
         return ApiResponse.ok(datosService.datos());

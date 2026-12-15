@@ -25,7 +25,7 @@ KML (Google My Maps, recomendado): exporta "Todo el mapa" como KML y deja el .km
 IDA Y VUELTA: cada sentido es una ruta distinta ("Línea 5 – Ida", "Línea 5 – Vuelta") y comparten paraderos.
     Dibuja los dos, o dibuja solo la ida y usa --generar-vuelta (crea la vuelta invirtiendo la ida).
 
-EL SQL QUE GENERA (versión 3) se puede ejecutar las veces que quieras, sin borrar cuentas:
+EL SQL QUE GENERA (02_datos.sql) se puede ejecutar las veces que quieras, sin borrar cuentas:
     - borra y vuelve a crear paraderos, ruta_paraderos y ruta_puntos;
     - inserta o actualiza las rutas (id estable por nombre, guardado en ids_rutas.json junto a este script);
       al actualizar NO toca precio, horario, frecuencia ni empresa (por si los editaste en el panel);
@@ -35,7 +35,7 @@ EL SQL QUE GENERA (versión 3) se puede ejecutar las veces que quieras, sin borr
     nombre (Morada, Verde, Roja...), o uno de una paleta.
 
 OPCIONES
-    -o, --salida ARCHIVO     SQL de salida (por defecto 02_datos_rutas.sql)
+    -o, --salida ARCHIVO     SQL de salida (por defecto 02_datos.sql)
     --mysql                  genera SQL para MySQL/MariaDB (por defecto PostgreSQL / Neon)
     --inicio-ruta N          id de la primera ruta nueva (por defecto 100)
     --inicio-paradero N      id del primer paradero (por defecto 1000)
@@ -58,7 +58,7 @@ PERSONALIZAR UNA RUTA (opcional): en geojson.io, clic en la línea > propiedades
     nombre, tipo, precio, frecuencia, vuelta (minutos del recorrido), circular (true/false), color (#RRGGBB)
 PERSONALIZAR UN PARADERO: propiedad "nombre" en el punto.
 
-El SQL se ejecuta DESPUÉS de 01_crear_tablas.sql.
+El SQL se ejecuta DESPUÉS de 01_tablas.sql.
 """
 import argparse
 import glob
@@ -360,10 +360,12 @@ def main():
     ap = argparse.ArgumentParser(description="GeoJSON de rutas -> SQL de RutaYa")
     ap.add_argument("entrada")
     ap.add_argument("--paraderos")
-    ap.add_argument("-o", "--salida", default="02_datos_rutas.sql")
+    ap.add_argument("-o", "--salida", default="02_datos.sql")
     ap.add_argument("--inicio-ruta", type=int, default=100)
     ap.add_argument("--inicio-paradero", type=int, default=1000)
-    ap.add_argument("--cada", type=float, default=250.0)
+    ap.add_argument("--cada", type=float, default=300.0)
+    ap.add_argument("--osm", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "osm_cache"),
+                    help="carpeta con las calles de OpenStreetMap (la llena osm_calles.py); si no existe, se usa el reparto simple")
     ap.add_argument("--desvio", type=float, default=40.0)
     ap.add_argument("--union", type=float, default=30.0)
     ap.add_argument("--generar-vuelta", action="store_true")
@@ -466,9 +468,21 @@ def main():
     paraderos = []     # dict id,nombre,lat,lng,manual,direccion
     siguiente = [args.inicio_paradero]
 
-    def nuevo_paradero(punto, nombre, manual):
+    red = None
+    if args.osm and os.path.isdir(args.osm):
+        try:
+            from paraderos_osm import Red
+            red = Red(args.osm)
+            if red.vacia():
+                red = None
+        except ImportError:
+            red = None
+    print("  calles de OpenStreetMap:", f"{len(red.ways)} calles, {len(red.cruces)} esquinas" if red else "no disponibles (reparto simple)")
+
+    def nuevo_paradero(punto, nombre, manual, ruta=None, prog=None):
         p = {"id": siguiente[0], "nombre": nombre or f"Paradero {siguiente[0]}", "auto": not nombre,
-             "lat": punto[0], "lng": punto[1], "manual": manual, "direccion": None}
+             "lat": punto[0], "lng": punto[1], "manual": manual, "direccion": None,
+             "ref": (ruta, prog) if ruta is not None else None}
         siguiente[0] += 1
         paraderos.append(p)
         return p
@@ -499,21 +513,31 @@ def main():
 
     # pasada 1: rellenar huecos de cada ruta con paraderos nuevos
     for r in rutas:
+        r.cruces = red.cruces_de_ruta(r.linea, r.acum) if red else None
+        osm_ok = bool(red) and all(red.cubre(*r.linea[k]) for k in (0, len(r.linea) // 2, len(r.linea) - 1))
+        if red and not osm_ok:
+            avisos.append(f"{r.nombre}: faltan calles de OpenStreetMap en esta zona; se usa el reparto simple.")
         asig = asignar(r)
         progs = [t[0] for t in asig]
         if not progs or progs[0] > 40:
-            nuevo_paradero(r.linea[0], None, False)
-            progs.insert(0, 0.0)
+            p0 = red.ajustar_extremo(r.cruces, 0.0, r.total, True) if osm_ok else 0.0
+            nuevo_paradero(punto_en(r.linea, r.acum, p0) if osm_ok else r.linea[0], None, False, r, p0)
+            progs.insert(0, p0)
         if not r.circular and (progs[-1] < r.total - 40):
-            nuevo_paradero(r.linea[-1], None, False)
-            progs.append(r.total)
+            pe = red.ajustar_extremo(r.cruces, r.total, r.total, False) if osm_ok else r.total
+            nuevo_paradero(punto_en(r.linea, r.acum, pe) if osm_ok else r.linea[-1], None, False, r, pe)
+            progs.append(pe)
         elif r.circular and (r.total - progs[-1]) > args.cada * 1.5:
             progs.append(r.total)       # ancla virtual: el cierre del circuito vuelve al primer paradero
         for a, b in zip(progs, progs[1:]):
-            g = b - a
-            k = max(0, round(g / args.cada) - 1)
-            for i in range(1, k + 1):
-                nuevo_paradero(punto_en(r.linea, r.acum, a + g * i / (k + 1)), None, False)
+            if osm_ok:
+                for pr in red.colocar(r.cruces, a, b, args.cada):
+                    nuevo_paradero(punto_en(r.linea, r.acum, pr), None, False, r, pr)
+            else:
+                g = b - a
+                k = max(0, round(g / args.cada) - 1)
+                for i in range(1, k + 1):
+                    nuevo_paradero(punto_en(r.linea, r.acum, a + g * i / (k + 1)), None, False)
 
     # pasada 2: asignación final (un paradero sirve a toda ruta que pase cerca) y orden
     filas_ruta, filas_rp, filas_pt = [], [], []
@@ -574,7 +598,18 @@ def main():
             avisos.append(f"El paradero '{p['nombre']}' ({p['lat']}, {p['lng']}) no queda a menos de {args.desvio:.0f} m de ninguna ruta: se omitió.")
     paraderos = [p for p in paraderos if p["id"] in usados_global]
 
-    # ---------------- nombres de calles (opcional) ----------------
+    # ---------------- nombres de calles ----------------
+    if red:
+        for p in paraderos:
+            if not p["auto"] or not p.get("ref"):
+                continue
+            r, prog = p["ref"]
+            a0, a1 = max(0.0, prog - 15), min(r.total, prog + 15)
+            (la0, lo0), (la1, lo1) = punto_en(r.linea, r.acum, a0), punto_en(r.linea, r.acum, a1)
+            rumbo = math.degrees(math.atan2((lo1 - lo0) * math.cos(math.radians(la0)), la1 - la0))
+            nombre, _, _ = red.nombre_en(p["lat"], p["lng"], rumbo, r.cruces, prog)
+            if nombre:
+                p["nombre"], p["auto"] = nombre, False
     if args.nombres_calles:
         poner_nombres_calles(paraderos, avisos)
 
@@ -606,18 +641,12 @@ def main():
 
     with open(args.salida, "w", encoding="utf-8", newline="\n") as f:
         f.write("-- =====================================================================\n")
-        f.write("-- RutaYa API - Paso 2: rutas, paraderos y trazados (generado con geojson_a_sql.py)\n")
-        f.write(f"-- {len(rutas)} ruta(s), {len(paraderos)} paradero(s) distintos. Base de datos versión 3.\n")
+        f.write("-- RutaYa API - 02_datos.sql: rutas, paraderos y trazados (generado con geojson_a_sql.py)\n")
+        f.write(f"-- {len(rutas)} ruta(s), {len(paraderos)} paradero(s) distintos.\n")
         f.write("-- Se puede ejecutar varias veces: reemplaza las rutas SIN borrar cuentas, viajes ni favoritos.\n")
         f.write(f"-- Para {'MySQL / MariaDB' if args.mysql else 'PostgreSQL (Neon)'}. Datos de prueba, no oficiales.\n")
         f.write("-- =====================================================================\n\n")
         f.write("START TRANSACTION;\n\n" if args.mysql else "BEGIN;\n\n")
-        if not args.mysql:
-            f.write("-- 0. Columna nueva (modalidad): NORMAL = frecuencia fija, LLENA_Y_SALE = sale cuando se llena\n")
-            f.write("ALTER TABLE rutas ADD COLUMN IF NOT EXISTS modalidad VARCHAR(20) NOT NULL DEFAULT 'NORMAL';\n\n")
-        else:
-            f.write("-- 0. (MySQL) si todavía no existe la columna, ejecuta antes:\n")
-            f.write("--   ALTER TABLE rutas ADD COLUMN modalidad VARCHAR(20) NOT NULL DEFAULT 'NORMAL';\n\n")
         f.write("-- 1. Se borran paraderos y trazados (se vuelven a crear abajo)\n")
         f.write("DELETE FROM ruta_puntos;\nDELETE FROM ruta_paraderos;\nDELETE FROM paraderos;\n\n")
         f.write("-- 2. Rutas: se insertan las nuevas y se actualizan las que ya existían\n")
@@ -669,7 +698,11 @@ def poner_nombres_calles(paraderos, avisos):
         with open(ruta_cache, encoding="utf-8") as f:
             cache = json.load(f)
     pendientes = [p for p in paraderos if p["auto"]]
+    limite = time.time() + float(os.environ.get("TIEMPO", "1e9"))   # segundos disponibles en esta tanda
     for n, p in enumerate(pendientes, start=1):
+        if time.time() > limite:
+            avisos.append("Se acabó el tiempo de esta tanda: vuelve a ejecutar el mismo comando para seguir con los nombres (queda guardado).")
+            break
         clave = f"{p['lat']:.5f},{p['lng']:.5f}"
         dato = cache.get(clave)
         if isinstance(dato, str):          # caché de la versión anterior

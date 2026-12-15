@@ -17,7 +17,7 @@ Las rutas marcadas 🔒 exigen la cabecera `Authorization: Bearer <token>` (el t
 |---|---|---|
 | GET | `/` | Comprobar que la API está viva |
 | GET | `/api/datos/version` | Versión de los datos de transporte (`config.datos_version`) |
-| GET | `/api/datos` | **Todo el catálogo** para guardarlo en el teléfono: rutas (color, horario, pasajes), paraderos, trazados, empresas y lugares populares. La app lo descarga solo cuando cambia la versión y busca rutas sin internet |
+| GET | `/api/datos` | **Todo el catálogo** para guardarlo en el teléfono: rutas (color, horario, pasajes), paraderos y trazados. La app lo descarga solo cuando cambia la versión y busca rutas sin internet |
 | GET | `/api/rutas/trazados` | Todas las rutas con paraderos y trazado |
 | GET | `/api/rutas/cercanas?origen_lat&origen_lng&destino_lat&destino_lng&radio=1000` | Solo rutas con paraderos a ≤ radio (m) del origen **y** del destino |
 | POST | `/api/auth/registro` · `/api/auth/login` | Devuelven `{token, usuario}` |
@@ -53,12 +53,8 @@ python tools/geojson_a_sql.py ../mis_rutas/RutasKML -o sql/02_datos_rutas.sql
 
 ```
 sql/                    Scripts que TÚ ejecutas para crear tablas y cargar datos
-  01_crear_tablas.sql     Versión 3 (18 tablas). BORRA y crea todo: empresas, rutas, paraderos, ruta_paraderos,
-                          ruta_puntos, puntos_interes, config, usuarios, viajes, favoritos, lugares, contactos,
-                          comparticiones, codigos_correo, calificaciones, reportes, reporte_confirmaciones, notificaciones
-  02_datos_rutas.sql      Tus rutas (lo genera tools/geojson_a_sql.py)
-  03_migrar_v3.sql        Pasa una base v2 a v3 SIN borrar datos (alternativa a 01)
-  02_datos_linea1.sql     Demo antiguo (v2, ya no se usa)
+  01_tablas.sql           Crea las 14 tablas (BORRA y vuelve a crear todo: se pierden cuentas y viajes de prueba)
+  02_datos.sql            Rutas, paraderos y trazados (lo genera tools/geojson_a_sql.py). Se puede repetir sin borrar cuentas
 src/main/java/com/rutaya/service/
   entity/       Una clase por tabla
   repository/   Consultas a la base de datos

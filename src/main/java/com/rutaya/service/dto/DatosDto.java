@@ -11,14 +11,9 @@ import java.util.List;
  */
 public record DatosDto(
         String version,
-        List<EmpresaItem> empresas,
         List<ParaderoItem> paraderos,
-        List<RutaItem> rutas,
-        @JsonProperty("puntos_interes") List<PuntoItem> puntosInteres
+        List<RutaItem> rutas
 ) {
-
-    public record EmpresaItem(Integer id, String nombre, String telefono, String descripcion) {
-    }
 
     public record ParaderoItem(Integer id, String nombre, String direccion, double lat, double lng) {
     }
@@ -28,7 +23,6 @@ public record DatosDto(
             String nombre,
             String tipo,
             String descripcion,
-            @JsonProperty("empresa_id") Integer empresaId,
             String color,
             /** NORMAL o LLENA_Y_SALE. */
             String modalidad,
@@ -44,8 +38,5 @@ public record DatosDto(
             /** Trazado: [[lat, lng], ...]. */
             List<double[]> trazado
     ) {
-    }
-
-    public record PuntoItem(Integer id, String nombre, String categoria, String direccion, double lat, double lng) {
     }
 }
